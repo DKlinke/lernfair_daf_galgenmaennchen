@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Le Galgen de Sedat</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    background: #000;
+    color: #f0f0f0;
+    font-family: system-ui, "Segoe UI", Arial, sans-serif;
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .wrap { width: 100%; max-width: 620px; text-align: center; }
+
+  h1 { font-weight: 600; letter-spacing: 2px; margin: 0 0 10px; }
+
+  .sub { color: #aaa; font-size: 14px; line-height: 1.6; margin-bottom: 26px; }
+
+  .hidden { display: none !important; }
+
+  /* ---- Buttons allgemein ---- */
+  button {
+    font: inherit;
+    cursor: pointer;
+    background: #1c1c1c;
+    color: #f0f0f0;
+    border: 2px solid #444;
+    border-radius: 8px;
+    padding: 10px 16px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover:not(:disabled) { background: #2e2e2e; border-color: #777; }
+  button:disabled { cursor: default; }
+
+  /* ---- Menü: Modus-Auswahl ---- */
+  .mode-btn { display: block; width: 100%; margin: 12px 0; padding: 16px; text-align: left; }
+  .mode-btn b { font-size: 17px; }
+  .mode-btn span { display: block; color: #aaa; font-size: 13px; margin-top: 5px; line-height: 1.5; }
+
+  /* ---- Kopfzeile im Spiel ---- */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; font-size: 14px; color: #ccc;
+  }
+  .topbar button { padding: 6px 12px; font-size: 13px; }
+
+  /* ---- Galgen (SVG) ---- */
+  svg#hangman { margin: 6px auto 2px; display: block; }
+  #hangman line, #hangman circle, #hangman polyline {
+    stroke: #f0f0f0; stroke-width: 4; fill: none;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  /* Alle Teile starten unsichtbar und werden per JavaScript Stück für Stück eingeblendet */
+  #part0, #part1, #part2, #part3, #part4, #part5, #part6, #part7 { display: none; }
+
+  .errors { color: #ff6b6b; font-size: 14px; margin-bottom: 10px; }
+
+  /* ---- Das zu erratende Wort ---- */
+  .word {
+    font-size: clamp(22px, 6vw, 34px);
+    letter-spacing: 6px;
+    font-weight: 600;
+    min-height: 46px;
+    margin: 14px 0 4px;
+    word-break: break-word;
+  }
+
+  /* ---- Falsche Buchstaben (nur Easy-Modus) ---- */
+  .wrong-area { font-size: 14px; color: #ff8a8a; min-height: 22px; margin-bottom: 12px; }
+  .wrong-area .label { color: #888; }
+
+  /* ---- Tastatur ---- */
+  .keyboard { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 18px; }
+  .letter-btn { width: 42px; height: 46px; padding: 0; font-size: 17px; }
+  .letter-btn.used { opacity: .28; }
+
+  /* ---- Ganzes Wort raten ---- */
+  .guess-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .guess-row input {
+    font: inherit; padding: 10px 12px; border-radius: 8px;
+    border: 2px solid #444; background: #111; color: #f0f0f0; min-width: 200px;
+  }
+  .guess-row input:focus { outline: none; border-color: #777; }
+  .hint { color: #888; font-size: 12px; margin-top: 10px; }
+
+  /* ---- End-Bildschirm ---- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.88);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .card {
+    background: #141414; border: 2px solid #444; border-radius: 14px;
+    padding: 28px 32px; max-width: 420px; width: 100%; text-align: center;
+  }
+  .card h2 { margin: 0 0 18px; font-size: 26px; }
+  .card h2.win { color: #5ad17e; }
+  .card h2.lose { color: #ff6b6b; }
+  .card .row { margin: 12px 0; }
+  .card .k { color: #888; font-size: 13px; }
+  .card .v { font-size: 20px; font-weight: 600; }
+  .card .actions { margin-top: 24px; display: flex; gap: 10px; }
+  .card .actions button { flex: 1; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+
+    <!-- ============ MENÜ / MODUS-AUSWAHL ============ -->
+    <div id="menu">
+      <h1>Le Galgen de Sedat</h1>
+      <p class="sub">
+        Errate das deutsche Wort – Buchstabe für Buchstabe. Es kommen immer schwierige Wörter.<br>
+        Du kannst auch das ganze Wort tippen. Aber Vorsicht: ein falsch
+        geratenes Wort kostet mehr Fehler als ein einzelner Buchstabe.<br>
+        Am Ende siehst du die türkische Übersetzung.
+      </p>
+      <button class="mode-btn" onclick="startGame('easy')">
+        <b>Einfacher Modus</b>
+        <span>Falsch geratene Buchstaben werden angezeigt.</span>
+      </button>
+      <button class="mode-btn" onclick="startGame('hard')">
+        <b>Schwerer Modus</b>
+        <span>Falsch geratene Buchstaben werden NICHT angezeigt –
+        du musst sie dir selbst merken.</span>
+      </button>
+    </div>
+
+    <!-- ============ SPIEL ============ -->
+    <div id="game" class="hidden">
+      <div class="topbar">
+        <span id="levelLabel"></span>
+        <button onclick="showMenu()">Menü</button>
+      </div>
+
+      <svg id="hangman" viewBox="0 0 200 250" width="190" height="238">
+        <!-- Am Anfang ist NICHTS sichtbar. Pro Fehler wird ein Teil gezeichnet:
+             zuerst der Galgen (1-4), dann das Männchen (5-8). -->
+        <line     id="part0" x1="20"  y1="235" x2="120" y2="235"/>   <!-- 1. Boden -->
+        <line     id="part1" x1="50"  y1="235" x2="50"  y2="20"/>    <!-- 2. Pfosten -->
+        <line     id="part2" x1="50"  y1="20"  x2="135" y2="20"/>    <!-- 3. Querbalken -->
+        <line     id="part3" x1="135" y1="20"  x2="135" y2="45"/>    <!-- 4. Seil -->
+        <circle   id="part4" cx="135" cy="60"  r="15"/>              <!-- 5. Kopf -->
+        <line     id="part5" x1="135" y1="75"  x2="135" y2="135"/>   <!-- 6. Körper -->
+        <polyline id="part6" points="110,118 135,90 160,118"/>      <!-- 7. Arme -->
+        <polyline id="part7" points="115,172 135,135 155,172"/>     <!-- 8. Beine -->
+      </svg>
+
+      <div class="errors" id="errors"></div>
+      <div class="word" id="word"></div>
+
+      <div class="wrong-area" id="wrongArea">
+        <span class="label">Falsche Buchstaben:</span> <span id="wrongLetters"></span>
+      </div>
+
+      <div class="keyboard" id="keyboard"></div>
+
+      <div class="guess-row">
+        <input id="wordInput" type="text" placeholder="Ganzes Wort raten…" autocomplete="off">
+        <button onclick="handleWordGuess()">Wort raten</button>
+      </div>
+      <div class="hint" id="guessHint"></div>
+    </div>
+
+  </div>
+
+  <!-- ============ END-BILDSCHIRM ============ -->
+  <div id="overlay" class="overlay hidden">
+    <div class="card">
+      <h2 id="resultTitle"></h2>
+      <div class="row"><div class="k">Das Wort war</div><div class="v" id="resultWord"></div></div>
+      <div class="row"><div class="k">Türkische Übersetzung</div><div class="v" id="resultTr"></div></div>
+      <div class="actions">
+        <button onclick="again()">Nochmal</button>
+        <button onclick="showMenu()">Menü</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =======================================================================
+   WORTLISTEN
+   Jedes Wort hat eine deutsche Schreibweise (de) und die türkische
+   Übersetzung (tr). Ihr könnt die Listen einfach erweitern.
+   ======================================================================= */
+const WORDS = {
+  // "easy" wird aktuell NICHT verwendet – es kommen immer die schwierigen Wörter.
+  // Die Liste bleibt erhalten, falls ihr sie später wieder einbauen wollt.
+  easy: [
+    {de:'Haus',    tr:'Ev'},
+    {de:'Tisch',   tr:'Masa'},
+    {de:'Brot',    tr:'Ekmek'},
+    {de:'Wasser',  tr:'Su'},
+    {de:'Apfel',   tr:'Elma'},
+    {de:'Buch',    tr:'Kitap'},
+    {de:'Stuhl',   tr:'Sandalye'},
+    {de:'Fenster', tr:'Pencere'},
+    {de:'Auto',    tr:'Araba'},
+    {de:'Hund',    tr:'Köpek'},
+    {de:'Katze',   tr:'Kedi'},
+    {de:'Baum',    tr:'Ağaç'},
+    {de:'Blume',   tr:'Çiçek'},
+    {de:'Sonne',   tr:'Güneş'},
+    {de:'Schule',  tr:'Okul'},
+    {de:'Garten',  tr:'Bahçe'},
+    {de:'Küche',   tr:'Mutfak'},
+    {de:'Milch',   tr:'Süt'},
+    {de:'Käse',    tr:'Peynir'},
+    {de:'Fisch',   tr:'Balık'},
+    {de:'Vogel',   tr:'Kuş'},
+    {de:'Familie', tr:'Aile'},
+    {de:'Freund',  tr:'Arkadaş'},
+    {de:'Brücke',  tr:'Köprü'},
+    {de:'Stadt',   tr:'Şehir'},
+    {de:'Berg',    tr:'Dağ'},
+    {de:'Meer',    tr:'Deniz'},
+    {de:'Regen',   tr:'Yağmur'},
+    {de:'Schnee',  tr:'Kar'},
+    {de:'Feuer',   tr:'Ateş'},
+    {de:'Straße',  tr:'Sokak'},
+    {de:'Tür',     tr:'Kapı'},
+    {de:'Hand',    tr:'El'},
+    {de:'Auge',    tr:'Göz'},
+    {de:'Geld',    tr:'Para'}
+  ],
+  hard: [
+    {de:'Kühlschrank',     tr:'Buzdolabı'},
+    {de:'Waschmaschine',   tr:'Çamaşır makinesi'},
+    {de:'Regenschirm',     tr:'Şemsiye'},
+    {de:'Schlüssel',       tr:'Anahtar'},
+    {de:'Frühstück',       tr:'Kahvaltı'},
+    {de:'Geburtstag',      tr:'Doğum günü'},
+    {de:'Krankenhaus',     tr:'Hastane'},
+    {de:'Flughafen',       tr:'Havalimanı'},
+    {de:'Wörterbuch',      tr:'Sözlük'},
+    {de:'Sonnenbrille',    tr:'Güneş gözlüğü'},
+    {de:'Zahnbürste',      tr:'Diş fırçası'},
+    {de:'Gesundheit',      tr:'Sağlık'},
+    {de:'Versicherung',    tr:'Sigorta'},
+    {de:'Rechnung',        tr:'Fatura'},
+    {de:'Führerschein',    tr:'Ehliyet'},
+    {de:'Geschwindigkeit', tr:'Hız'},
+    {de:'Verantwortung',   tr:'Sorumluluk'},
+    {de:'Entscheidung',    tr:'Karar'},
+    {de:'Erfahrung',       tr:'Deneyim'},
+    {de:'Geschirrspüler',  tr:'Bulaşık makinesi'},
+    {de:'Staubsauger',     tr:'Elektrikli süpürge'},
+    {de:'Taschentuch',     tr:'Mendil'},
+    {de:'Zahnpasta',       tr:'Diş macunu'},
+    {de:'Nachbar',         tr:'Komşu'},
+    {de:'Bahnhof',         tr:'Tren istasyonu'},
+    {de:'Handschuh',       tr:'Eldiven'},
+    {de:'Mittagessen',     tr:'Öğle yemeği'},
+    {de:'Abendessen',      tr:'Akşam yemeği'},
+    {de:'Verabredung',     tr:'Buluşma'}
+  ]
+};
+
+const MAX_ERRORS = 8;                                       // 8 Fehler = verloren
+const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'Ä', 'Ö', 'Ü', 'ß'];
+
+let state = null;                                           // aktueller Spielzustand
+
+/* ---- Verweise auf HTML-Elemente ---- */
+const menuEl        = document.getElementById('menu');
+const gameEl        = document.getElementById('game');
+const overlayEl     = document.getElementById('overlay');
+const wordEl        = document.getElementById('word');
+const errorsEl      = document.getElementById('errors');
+const wrongAreaEl   = document.getElementById('wrongArea');
+const wrongLettersEl= document.getElementById('wrongLetters');
+const keyboardEl    = document.getElementById('keyboard');
+const wordInput     = document.getElementById('wordInput');
+const guessHintEl   = document.getElementById('guessHint');
+const levelLabelEl  = document.getElementById('levelLabel');
+const resultTitleEl = document.getElementById('resultTitle');
+const resultWordEl  = document.getElementById('resultWord');
+const resultTrEl    = document.getElementById('resultTr');
+
+/* =======================================================================
+   HILFSFUNKTIONEN für deutsche Buchstaben
+   ======================================================================= */
+// Großbuchstabe – aber das ß bleibt ß (sonst würde JS daraus "SS" machen)
+function up(ch) { return ch === 'ß' ? 'ß' : ch.toUpperCase(); }
+function upWord(s) { return Array.from(s).map(up).join(''); }
+
+// Vereinfachte Schreibweise nur fürs Wort-Raten:
+// erlaubt z.B. "strasse" für "Straße" oder "kaese" für "Käse".
+function canon(s) {
+  return s.toLowerCase()
+          .replace(/ß/g, 'ss')
+          .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+          .replace(/\s+/g, '');
+}
+
+/* =======================================================================
+   SPIEL STARTEN
+   ======================================================================= */
+function startGame(level) {
+  // Es werden immer die schwierigen Wörter verwendet (unabhängig vom Modus).
+  const list = WORDS.hard;
+  const pick = list[Math.floor(Math.random() * list.length)];   // zufälliges Wort
+
+  state = {
+    level: level,
+    secret: pick,
+    letters: Array.from(upWord(pick.de)),   // das Wort als Buchstaben-Liste
+    revealed: new Set(),                    // richtig geratene Buchstaben
+    wrong: new Set(),                       // falsche Buchstaben (nur Easy-Anzeige)
+    usedCorrect: new Set(),                 // richtig geratene -> Taste deaktivieren
+    errors: 0,
+    penalty: level === 'easy' ? 2 : 3,      // Strafe für ein falsch geratenes Wort
+    over: false
+  };
+
+  levelLabelEl.textContent = level === 'easy' ? 'Einfacher Modus' : 'Schwerer Modus';
+  guessHintEl.textContent  = 'Ein falsch geratenes Wort kostet ' + state.penalty + ' Fehler.';
+
+  menuEl.classList.add('hidden');
+  overlayEl.classList.add('hidden');
+  gameEl.classList.remove('hidden');
+  wordInput.value = '';
+  render();
+}
+
+/* =======================================================================
+   EINZELNEN BUCHSTABEN RATEN
+   ======================================================================= */
+function handleLetter(raw) {
+  if (!state || state.over) return;
+  const L = up(raw);
+  if (!ALPHABET.includes(L)) return;
+
+  if (state.usedCorrect.has(L)) return;                      // schon richtig geraten
+  if (state.level === 'easy' && state.wrong.has(L)) return;  // im Easy-Modus schon als falsch markiert
+
+  if (state.letters.includes(L)) {
+    // richtig: Buchstabe aufdecken
+    state.usedCorrect.add(L);
+    state.revealed.add(L);
+  } else {
+    // falsch: ein Fehler
+    state.errors += 1;
+    // Im Easy-Modus merken wir uns den falschen Buchstaben (und zeigen ihn an).
+    // Im Hard-Modus NICHT -> es gibt keinen Hinweis, und ein erneutes Tippen
+    // desselben falschen Buchstabens kostet wieder einen Fehler.
+    if (state.level === 'easy') state.wrong.add(L);
+  }
+
+  render();
+  checkEnd();
+}
+
+/* =======================================================================
+   GANZES WORT RATEN
+   ======================================================================= */
+function handleWordGuess() {
+  if (!state || state.over) return;
+  const val = wordInput.value.trim();
+  if (!val) return;
+  wordInput.value = '';
+
+  if (canon(val) === canon(state.secret.de)) {
+    // richtig -> ganzes Wort aufdecken und gewinnen
+    state.letters.forEach(L => state.revealed.add(L));
+    render();
+    endGame(true);
+  } else {
+    // falsch -> mehrere Fehler auf einmal
+    state.errors = Math.min(state.errors + state.penalty, MAX_ERRORS);
+    render();
+    checkEnd();
+  }
+}
+
+/* =======================================================================
+   GEWONNEN / VERLOREN PRÜFEN
+   ======================================================================= */
+function checkEnd() {
+  if (state.letters.every(L => state.revealed.has(L))) { endGame(true);  return; }
+  if (state.errors >= MAX_ERRORS)                      { endGame(false); }
+}
+
+function endGame(won) {
+  state.over = true;
+  state.letters.forEach(L => state.revealed.add(L));   // Wort vollständig zeigen
+  render();
+
+  resultTitleEl.textContent = won ? 'Gewonnen!' : 'Verloren!';
+  resultTitleEl.className    = won ? 'win' : 'lose';
+  resultWordEl.textContent   = state.secret.de;
+  resultTrEl.textContent     = state.secret.tr;
+  overlayEl.classList.remove('hidden');
+}
+
+function again()    { if (state) startGame(state.level); }
+
+function showMenu() {
+  gameEl.classList.add('hidden');
+  overlayEl.classList.add('hidden');
+  menuEl.classList.remove('hidden');
+}
+
+/* =======================================================================
+   ANZEIGE AKTUALISIEREN
+   ======================================================================= */
+function render() {
+  // Wort-Lücken: aufgedeckte Buchstaben zeigen, sonst "_"
+  wordEl.textContent = state.letters.map(L => state.revealed.has(L) ? L : '_').join(' ');
+
+  // Fehlerzähler
+  errorsEl.textContent = 'Fehler: ' + Math.min(state.errors, MAX_ERRORS) + ' / ' + MAX_ERRORS;
+
+  // Galgenmännchen Stück für Stück einblenden
+  const n = Math.min(state.errors, MAX_ERRORS);
+  for (let i = 0; i < MAX_ERRORS; i++) {
+    document.getElementById('part' + i).style.display = i < n ? 'inline' : 'none';
+  }
+
+  // Falsche Buchstaben nur im Easy-Modus anzeigen
+  if (state.level === 'easy') {
+    wrongAreaEl.style.display = '';
+    const arr = [...state.wrong];
+    wrongLettersEl.textContent = arr.length ? arr.join('  ') : '–';
+  } else {
+    wrongAreaEl.style.display = 'none';
+  }
+
+  // Tastatur: richtig geratene (und im Easy-Modus falsche) Tasten deaktivieren
+  [...keyboardEl.children].forEach(b => {
+    const L = b.dataset.letter;
+    const used = state.usedCorrect.has(L) || (state.level === 'easy' && state.wrong.has(L));
+    b.classList.toggle('used', used);
+    b.disabled = used || state.over;
+  });
+}
+
+/* =======================================================================
+   TASTATUR AUFBAUEN
+   ======================================================================= */
+function buildKeyboard() {
+  keyboardEl.innerHTML = '';
+  ALPHABET.forEach(L => {
+    const b = document.createElement('button');
+    b.textContent = L;
+    b.className = 'letter-btn';
+    b.dataset.letter = L;
+    b.addEventListener('click', () => handleLetter(L));
+    keyboardEl.appendChild(b);
+  });
+}
+
+/* =======================================================================
+   PHYSISCHE TASTATUR (Buchstaben tippen)
+   ======================================================================= */
+document.addEventListener('keydown', e => {
+  if (gameEl.classList.contains('hidden')) return;
+
+  // Wenn man im Wort-Eingabefeld tippt: Buchstaben normal eingeben,
+  // Enter sendet die Wort-Vermutung ab.
+  if (document.activeElement === wordInput) {
+    if (e.key === 'Enter') handleWordGuess();
+    return;
+  }
+
+  if (e.repeat) return;                       // gedrückt gehaltene Taste ignorieren
+  const k = e.key;
+  if (k && k.length === 1) {
+    const L = up(k);
+    if (ALPHABET.includes(L)) handleLetter(L);
+  }
+});
+
+buildKeyboard();
+</script>
+</body>
+</html>
